@@ -3,13 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/generate-features-registry.mjs && next dev -p 9173",
+    "build": "node scripts/generate-features-registry.mjs && next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "node scripts/generate-features-registry.mjs && eslint",
+    "typecheck": "node scripts/generate-features-registry.mjs && tsc --noEmit",
+    "features:generate": "node scripts/generate-features-registry.mjs",
+    "feature:new": "node scripts/new-feature.mjs",
+    "test": "node --experimental-strip-types --test src/lib/features/*.test.ts src/lib/api/*.test.ts src/lib/auth/*.test.ts src/features/*/*.test.ts scripts/*.test.mjs desktop/test/*.test.js"
   },
   "dependencies": {
-    "next": "16.3.0",
+    "next": "16.4.6",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },
@@ -19,7 +23,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.0",
+    "eslint-config-next": "16.4.3",
     "tailwindcss": "^4",
     "typescript": "^5"
   },

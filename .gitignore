@@ -32,6 +32,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.local.example
 
 # vercel
 .vercel
@@ -39,3 +40,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# desktop app (Electron) - see docs/DESKTOP.md
+/desktop/node_modules
+/desktop/dist
+/desktop/server
+/desktop/defaults.json
+
+# Built by scripts/generate-features-registry.mjs (optional front end features)
+/src/features/registry.generated.ts

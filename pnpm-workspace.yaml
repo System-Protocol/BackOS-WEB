@@ -1,3 +1,6 @@
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
+overrides:
+  # Faille connue (GHSA, sévérité haute) dans une dépendance de postcss, lui-même utilisé par Next.js.
+  source-map-js: ^1.2.2

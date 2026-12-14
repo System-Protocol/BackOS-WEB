@@ -1,0 +1,47 @@
+# ==============================================================================
+# DOCKER COMPOSE: FRONTEND - "local" (internal, no public domain) deployment
+# ==============================================================================
+# Companion to the backend's `deploy/docker-compose.local.yml` (back-os-api repo) - see that
+# file's header comment for the full rationale (no domain, no Traefik, reachable over the LAN
+# and/or a self-hosted WireGuard tunnel - see the backend's docs/deployments/DEPLOIEMENT_WIREGUARD.md;
+# Tailscale was considered and deliberately dropped there in favor of WireGuard, see
+# docs/deployments/DEPLOIEMENT_INTERNE_TAILSCALE.md).
+#
+# Deliberately fully independent from the backend's compose setup: NEXT_PUBLIC_API_URL is baked
+# into the browser-side JS bundle at BUILD time and executed in whoever's browser is using the
+# app (which could be on a totally different device than this server) - so this talks to the
+# backend over its LAN or WireGuard-reachable host address, not Docker-internal networking. No shared
+# Docker network between the two repos is needed for that reason.
+#
+# Usage: copy .env.local.example to .env.local, fill it in, then:
+#   docker compose -f docker-compose.local.yml --env-file .env.local up -d --build
+# Stop (keeps nothing to lose - this service holds no data of its own):
+#   docker compose -f docker-compose.local.yml --env-file .env.local down
+# ==============================================================================
+
+version: "3.8"
+
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Baked into the client bundle at build time - MUST be the address other devices will
+        # actually use to reach the backend (its LAN IP, or its WireGuard tunnel IP/DuckDNS
+        # hostname - see docs/DEPLOIEMENT.md), not "localhost" (which
+        # would only work from the server itself) and not a Docker-internal hostname (which
+        # wouldn't resolve from a browser at all).
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: ${PROJECT_NAME:-backOS}-frontend:${IMAGE_TAG:-latest}
+    container_name: ${PROJECT_NAME:-backOS}-local-frontend
+    restart: unless-stopped
+    ports:
+      - "${LOCAL_FRONTEND_PORT:-3000}:3000"
+    security_opt:
+      - "no-new-privileges:true"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

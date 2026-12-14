@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop] # main = production, develop = pre-production (see the back end's docs/MAINTAINING.md)
+  pull_request:
+
+# Une nouvelle poussée sur la même branche annule l'exécution précédente encore en cours.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Valeur factice : le CI vérifie que ça compile, rien n'est déployé depuis ici.
+  NEXT_PUBLIC_API_URL: http://localhost:4803/api
+
+jobs:
+  quality:
+    name: Lint + typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version lue dans "packageManager" de package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - name: Application de bureau - syntaxe
+        run: |
+          for f in desktop/main.js desktop/preload.js desktop/settings-preload.js desktop/lib/*.js \
+                   desktop/scripts/*.js desktop/electron-builder.config.js; do
+            node --check "$f"
+          done
+      # Optional features support, the scripts that build and scaffold them, and the desktop app's
+      # choice of the server address (desktop/test).
+      - name: Tests
+        run: pnpm test
+
+  build:
+    name: Build Next.js
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**') }}
+          restore-keys: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm run build
+
+  docker:
+    name: Image Docker (build seul)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          build-args: NEXT_PUBLIC_API_URL=${{ env.NEXT_PUBLIC_API_URL }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

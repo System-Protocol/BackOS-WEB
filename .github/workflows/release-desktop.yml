@@ -1,0 +1,98 @@
+name: Release application de bureau
+
+# Publier une version :   git tag v1.0.0 && git push origin v1.0.0
+# -> construit l'installeur Windows et le publie dans les Releases GitHub, avec le fichier
+#    latest.yml que les applications déjà installées consultent pour se mettre à jour.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch: # essai manuel : construit l'installeur SANS rien publier (fichier à télécharger dans l'exécution)
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write # nécessaire pour créer la Release et y déposer les fichiers
+
+jobs:
+  windows:
+    name: Installeur Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Adresse(s) du serveur BackOS proposée(s) PAR DEFAUT dans l'installeur : une adresse, ou
+      # plusieurs séparées par des virgules, la préférée en premier. Chaque utilisateur peut ensuite
+      # les modifier dans l'application (File > Server address) sans rien reconstruire.
+      # (Settings > Secrets and variables > Actions > Variables)
+      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier que l'adresse du backend est définie
+        run: |
+          if [ -z "$NEXT_PUBLIC_API_URL" ]; then
+            echo "::error::La variable de dépôt NEXT_PUBLIC_API_URL n'est pas définie (Settings > Secrets and variables > Actions > Variables). Sans elle, l'application proposerait localhost par défaut à tout le monde."
+            exit 1
+          fi
+          echo "Adresse(s) par défaut de cette version : $NEXT_PUBLIC_API_URL"
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            desktop/pnpm-lock.yaml
+
+      - name: Build du frontend (Next.js standalone)
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Numéro de version = nom du tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop
+        run: npm pkg set version="${GITHUB_REF_NAME#v}"
+
+      - name: Dépendances de l'application de bureau
+        working-directory: desktop
+        run: pnpm install --frozen-lockfile
+
+      - name: Assembler le serveur embarqué
+        working-directory: desktop
+        run: node scripts/prepare-server.js
+
+      - name: Construire et publier (tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signature Windows (optionnelle, voir docs/06-code-signing.md) : ne définir les trois secrets
+          # qu'ensemble. Vides = installeur non signé, comme avant.
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          BACKOS_SIGN_PUBLISHER: ${{ secrets.BACKOS_SIGN_PUBLISHER }}
+        run: pnpm exec electron-builder --config electron-builder.config.js --win --publish always
+
+      - name: Construire seulement (essai manuel)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        working-directory: desktop
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          BACKOS_SIGN_PUBLISHER: ${{ secrets.BACKOS_SIGN_PUBLISHER }}
+        run: pnpm exec electron-builder --config electron-builder.config.js --win --publish never
+
+      - name: Garder l'installeur (essai manuel)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: installeur-windows
+          path: desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 7

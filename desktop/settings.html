@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Server address</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 22px 24px; background: #0a0b0f; color: #e8eaf0; font: 14px/1.5 system-ui, "Segoe UI", sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+  p { margin: 0 0 12px; color: #9aa0ae; }
+  label { display: block; margin: 14px 0 6px; font-weight: 600; }
+  textarea { width: 100%; height: 96px; resize: vertical; padding: 10px; border-radius: 8px; border: 1px solid #2a2d3a;
+    background: #12141b; color: #e8eaf0; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+  textarea:focus { outline: 2px solid #6366f1; border-color: transparent; }
+  .hint { font-size: 12px; margin-top: 6px; }
+  #results { margin: 14px 0 0; padding: 0; list-style: none; font-size: 13px; }
+  #results li { padding: 6px 0; border-top: 1px solid #1c1f2a; word-break: break-all; }
+  .ok { color: #4ade80; } .warn { color: #fbbf24; } .bad { color: #f87171; }
+  .row { display: flex; gap: 10px; margin-top: 18px; justify-content: flex-end; }
+  button { padding: 8px 16px; border-radius: 8px; border: 1px solid #2a2d3a; background: #181b25; color: #e8eaf0; font: inherit; cursor: pointer; }
+  button:hover { background: #20243180; }
+  button.primary { background: #6366f1; border-color: #6366f1; color: #fff; }
+  button:disabled { opacity: .55; cursor: default; }
+  #error { color: #f87171; min-height: 1.4em; margin-top: 10px; }
+</style>
+</head>
+<body>
+  <h1>Server address</h1>
+  <p>Where your BackOS server (the API) is. Add several addresses of the <b>same</b> server and the app uses the first one that answers.</p>
+
+  <label for="urls">Addresses, one per line, preferred first</label>
+  <textarea id="urls" spellcheck="false" placeholder="https://192.168.1.20:4803/api&#10;https://10.8.0.1:4803/api"></textarea>
+  <div class="hint">Example: your local address first, then your WireGuard address. Each one ends with <code>/api</code>. They must start with <code>https://</code> (<code>http://</code> is only accepted for this computer).</div>
+
+  <label for="pins">Server certificate authority fingerprint (SHA-256)</label>
+  <textarea id="pins" spellcheck="false" placeholder="AB:CD:EF:..."></textarea>
+  <div class="hint">Your private server signs its own certificate. On the server, run <code>show-ca.bat</code>: it prints a fingerprint. <b>Compare it with what this window shows after "Test addresses", and only paste the one the server itself displayed.</b> The app then trusts that authority for your addresses only, nothing else on this computer.</div>
+
+  <ul id="results"></ul>
+  <div id="error" role="alert"></div>
+
+  <div class="row">
+    <button id="cancel">Cancel</button>
+    <button id="test">Test addresses</button>
+    <button id="save" class="primary">Save and apply</button>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const textarea = $("urls");
+
+  const CERT_REASONS = {
+    "unpinned": "✗ the server's certificate authority is not trusted yet",
+    "bad-signature": "✗ DANGER: the certificate is NOT signed by the authority you pinned. Do not use this address: someone may be impersonating your server",
+    "hostname-mismatch": "✗ the certificate does not cover this address. On the server, add it to LAN_TLS_IPS in .env.lan and restart the stack",
+    "expired": "✗ the server's certificate has expired. Restart the server stack (it renews the certificate); also check the clocks",
+    "not-yet-valid": "✗ the server's certificate is not valid yet: check the clocks of both computers",
+    "no-ca-presented": "✗ the server did not present its certificate authority",
+  };
+
+  function certificateText(c) {
+    const base = (c && CERT_REASONS[c.reason]) || "✗ the server's certificate cannot be trusted";
+    if (c && c.reason === "unpinned" && c.caFingerprint) {
+      return base + ". It presented the authority with fingerprint " + c.caFingerprint +
+        ". Compare it with the fingerprint printed by show-ca.bat ON THE SERVER; if they are identical, paste that fingerprint above and test again.";
+    }
+    return base;
+  }
+
+  function render(results) {
+    $("results").innerHTML = "";
+    for (const r of results) {
+      const li = document.createElement("li");
+      let cls, text;
+      if (!r.reachable && r.error === "certificate") { cls = "bad"; text = certificateText(r.certificate); }
+      else if (!r.reachable) { cls = "bad"; text = "✗ not reachable (" + (r.error || "no answer") + ")"; }
+      else if (r.corsOk === false) { cls = "warn"; text = "⚠ reachable, but the server may refuse this app (CORS: it must allow " + window.__origin + ")"; }
+      else { cls = "ok"; text = "✓ reachable"; }
+      const strong = document.createElement("div"); strong.textContent = r.url;
+      const status = document.createElement("div"); status.className = cls; status.textContent = text;
+      li.append(strong, status);
+      $("results").append(li);
+    }
+  }
+
+  async function run(action, button) {
+    $("error").textContent = "";
+    button.disabled = true;
+    try { return await action(); }
+    catch (e) { $("error").textContent = "Something went wrong. Try again."; }
+    finally { button.disabled = false; }
+  }
+
+  const payload = () => ({ urls: textarea.value, pins: $("pins").value });
+
+  $("test").addEventListener("click", () => run(async () => {
+    const { urls, rejected, invalidPins, results } = await window.backosSettings.test(payload());
+    if (rejected.some((r) => r.reason === "insecure")) {
+      $("error").textContent = "Not accepted: " + rejected.filter((r) => r.reason === "insecure").map((r) => r.input).join(", ") + ". Unencrypted http:// addresses are only accepted for this computer: use https://.";
+    } else if (invalidPins.length) {
+      $("error").textContent = "Not a valid fingerprint: " + invalidPins[0] + " (64 hexadecimal digits expected).";
+    } else if (!urls.length) {
+      $("error").textContent = "Enter at least one valid address (starting with https://).";
+    }
+    render(results);
+  }, $("test")));
+
+  $("save").addEventListener("click", () => run(async () => {
+    const res = await window.backosSettings.save(payload());
+    if (!res.ok) $("error").textContent = res.error;
+  }, $("save")));
+
+  $("cancel").addEventListener("click", () => window.backosSettings.close());
+
+  window.backosSettings.get().then(({ apiUrls, pins, origin }) => {
+    window.__origin = origin;
+    $("pins").value = (pins || []).join("\n");
+    textarea.value = apiUrls.join("\n");
+    textarea.focus();
+  });
+</script>
+</body>
+</html>

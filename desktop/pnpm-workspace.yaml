@@ -1,0 +1,9 @@
+# Ce dossier est volontairement INDEPENDANT du workspace pnpm de la racine : il a son propre
+# package.json et son propre pnpm-lock.yaml, pour qu'Electron (~100 Mo) n'entre jamais dans
+# l'image Docker ni dans le build web.
+#
+# electron-winstaller (installeur Squirrel) est tiré par electron-builder mais inutilisé ici
+# (on produit un installeur NSIS) : on ignore son script d'installation plutôt que de laisser
+# pnpm 10 afficher un avertissement à chaque `pnpm install`.
+ignoredBuiltDependencies:
+  - electron-winstaller
