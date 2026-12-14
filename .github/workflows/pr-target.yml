@@ -1,0 +1,37 @@
+name: PR target
+
+# Pull requests into main are only accepted from the maintainers' release branch (develop) or an
+# urgent hotfix/* branch of this repository. Everything else must target develop.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check-target:
+    name: Check target branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Only develop and hotfix/* may target main
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error::Pull requests from forks must target 'develop', not 'main'."
+            exit 1
+          fi
+          case "$HEAD_REF" in
+            develop | hotfix/*)
+              echo "OK: '$HEAD_REF' may target main."
+              ;;
+            *)
+              echo "::error::Branch '$HEAD_REF' cannot target 'main'. Open the pull request against 'develop' instead."
+              exit 1
+              ;;
+          esac
