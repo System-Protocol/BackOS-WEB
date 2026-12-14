@@ -40,7 +40,7 @@ jobs:
           fi
           echo "Adresse(s) par défaut de cette version : $NEXT_PUBLIC_API_URL"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
