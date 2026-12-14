@@ -15,7 +15,7 @@
 FROM node:20-alpine AS deps
 WORKDIR /app
 RUN corepack enable
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 # ---- builder: compile the Next.js production build ----
@@ -24,6 +24,8 @@ WORKDIR /app
 RUN corepack enable
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Next.js does not require a public/ directory; make sure it exists so the runtime stage can always copy it.
+RUN mkdir -p public
 # Populated at build time by docker-compose (see docker-compose.local.yml) - baked into the
 # client bundle, since NEXT_PUBLIC_* vars are inlined at build time, not read at runtime.
 ARG NEXT_PUBLIC_API_URL
