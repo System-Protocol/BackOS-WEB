@@ -14,10 +14,10 @@
   },
   "packageManager": "pnpm@10.30.3",
   "dependencies": {
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^44.7.0",
-    "electron-builder": "^26.15.3"
+    "electron-builder": "^26.18.0"
   }
 }
